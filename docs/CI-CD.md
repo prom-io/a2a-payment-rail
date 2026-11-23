@@ -25,6 +25,15 @@ be turned into one with `npm run migration:generate -- src/migrations/<Name>`.
 It then reverts every migration down to an empty schema and applies them
 again, so a broken `down()` is caught before a rollback needs it.
 
+The contract tests include invariant suites (`contracts/test/invariant`):
+a handler drives `EscrowHub` through random sequences of opens, settlements,
+stream claims, closes, pauses, direct transfers and time jumps, and after every
+call the suite checks that the hub balance equals the unspent part of the open
+escrows plus the fees it kept plus what was sent to it directly, that nothing
+is paid beyond a deposit or a budget, and that a closed escrow stays closed.
+Runs and depth are set in `[invariant]` of `contracts/foundry.toml`; a failing
+sequence is printed shrunk and replayed first on the next run.
+
 Locally, against a database it may wipe:
 
 ```bash

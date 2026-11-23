@@ -14,3 +14,12 @@ verbosity = 2
 [profile.gas]
 optimizer_runs = 200
 gas_reports = ["EscrowHub", "VerdictIntegration"]
+
+# Invariant suites (test/invariant): random call sequences against a handler.
+# Handler calls that revert are expected (paused hub, closed escrow, budget
+# exceeded) and must not fail the run; broken expectations are recorded by
+# the handler and asserted by an invariant instead.
+[invariant]
+runs = 64
+depth = 64
+fail_on_revert = false
