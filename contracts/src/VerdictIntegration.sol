@@ -7,8 +7,12 @@ interface IVerdictRegistry {
     ) external view returns (uint8 outcome, uint256 payableAmount);
 }
 
-abstract contract VerdictIntegration {
+import "./Ownable2Step.sol";
+
+abstract contract VerdictIntegration is Ownable2Step {
     address public verdictRegistry;
+
+    event VerdictRegistryChanged(address indexed previousRegistry, address indexed newRegistry);
 
     enum Outcome {
         Accept,
@@ -18,6 +22,15 @@ abstract contract VerdictIntegration {
 
     constructor(address _verdictRegistry) {
         verdictRegistry = _verdictRegistry;
+        emit VerdictRegistryChanged(address(0), _verdictRegistry);
+    }
+
+    /// @notice Points verdict lookups at a new registry, e.g. after the
+    /// verification network redeploys it. Owner only.
+    function setVerdictRegistry(address newRegistry) external onlyOwner {
+        require(newRegistry != address(0), "VerdictIntegration: zero registry");
+        emit VerdictRegistryChanged(verdictRegistry, newRegistry);
+        verdictRegistry = newRegistry;
     }
 
     function checkVerdict(

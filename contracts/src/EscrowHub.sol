@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-contract EscrowHub {
-    address public owner;
+import "./Ownable2Step.sol";
 
+/// @notice Ownership moves in two steps (Ownable2Step): transferOwnership by
+/// the owner, acceptOwnership by the new one. Hand it to the operations
+/// multisig right after deployment; the deploying key should not keep it.
+contract EscrowHub is Ownable2Step {
     /// @notice May stop the hub in an emergency, and nothing else. Lifting the
     /// stop is the owner's call: a compromised guardian key can at worst
     /// freeze payouts, never resume them or move funds.
@@ -11,11 +14,6 @@ contract EscrowHub {
     /// @notice While true no escrow is opened and nothing is paid to a payee.
     /// Payers can still close their escrows and get the rest back.
     bool public paused;
-
-    modifier onlyOwner() {
-        require(msg.sender == owner, "EscrowHub: not owner");
-        _;
-    }
 
     modifier whenNotPaused() {
         require(!paused, "EscrowHub: paused");
@@ -65,7 +63,6 @@ contract EscrowHub {
     event GuardianChanged(address indexed previousGuardian, address indexed newGuardian);
 
     constructor() {
-        owner = msg.sender;
         guardian = msg.sender;
         emit GuardianChanged(address(0), msg.sender);
     }

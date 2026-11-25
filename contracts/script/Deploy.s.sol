@@ -11,8 +11,20 @@ contract DeployScript is Script {
 
         EscrowHub hub = new EscrowHub();
 
+        // Optional hand-over, both take effect only on-chain from here:
+        //   HUB_GUARDIAN  monitoring key that may pause (default: the deployer)
+        //   HUB_OWNER     owner to propose; it must call acceptOwnership() itself
+        address guardian = vm.envOr("HUB_GUARDIAN", address(0));
+        if (guardian != address(0)) hub.setGuardian(guardian);
+        address newOwner = vm.envOr("HUB_OWNER", address(0));
+        if (newOwner != address(0)) hub.transferOwnership(newOwner);
+
         vm.stopBroadcast();
 
         console.log("EscrowHub deployed at:", address(hub));
+        console.log("guardian:", hub.guardian());
+        if (newOwner != address(0)) {
+            console.log("ownership proposed to (must accept):", newOwner);
+        }
     }
 }

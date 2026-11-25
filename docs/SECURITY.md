@@ -102,6 +102,28 @@ service is not the only thing that can call the hub, or is itself the problem:
   settlement stays `retrying` (at the longest backoff, without using up an
   attempt) and goes through after the unpause.
 
+### On-chain: hub ownership
+
+`EscrowHub` and `VerdictIntegration` use two-step ownership
+(`contracts/src/Ownable2Step.sol`): the owner calls
+`transferOwnership(next)`, nothing changes until `next` calls
+`acceptOwnership()`. A wrong address can be replaced or cancelled
+(`transferOwnership(0x0)`); ownership cannot be renounced, because unpausing,
+`emergencyClose` and repointing the verdict registry need an owner.
+
+The deploying key proposes the operations multisig right after deployment
+(`HUB_OWNER` in `Deploy.s.sol`) and the multisig accepts. `GET /admin/hub`
+(role `admin`) shows owner, pending owner, guardian, pause state and fee, with
+warnings:
+
+| warning | meaning |
+|---|---|
+| `ownership_transfer_pending` | a transfer was started and not accepted yet |
+| `signer_is_owner` | the service's hot signing key owns the hub; finish the hand-over |
+| `hub_paused` | stopped on-chain; settlements wait in `retrying` |
+| `fee_mismatch` | `feePercent` on-chain differs from the fee the rail books |
+| `no_guardian` | only the owner can pause |
+
 ## Startup validation (mainnet)
 
 `ConfigModule` runs `validateConfig` (`src/config/config-validation.ts`)

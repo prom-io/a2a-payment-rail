@@ -1,6 +1,8 @@
 import { Global, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { SystemFlag } from './entities/system-flag.entity';
+import { HubController } from './hub.controller';
+import { HubStatusService } from './hub-status.service';
 import { PauseController } from './pause.controller';
 import { PauseService } from './pause.service';
 import { SignerController } from './signer.controller';
@@ -10,8 +12,8 @@ import { SignerController } from './signer.controller';
 @Global()
 @Module({
   imports: [TypeOrmModule.forFeature([SystemFlag])],
-  controllers: [PauseController, SignerController],
-  providers: [PauseService],
-  exports: [PauseService],
+  controllers: [PauseController, SignerController, HubController],
+  providers: [PauseService, HubStatusService],
+  exports: [PauseService, HubStatusService],
 })
 export class OpsModule {}

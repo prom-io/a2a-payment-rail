@@ -47,6 +47,15 @@ describe('Emergency pause (e2e)', () => {
     expect(res.body.streaming.paused).toBe(false);
   });
 
+  it('shows who controls the hub, to admins only', async () => {
+    await request(app.getHttpServer()).get('/admin/hub').expect(401);
+
+    const res = await admin('get', '/admin/hub').expect(200);
+    // e2e runs without a deployed hub: nothing on-chain is read
+    expect(res.body).toMatchObject({ configured: false, owner: null, pendingOwner: null, warnings: [] });
+    expect(res.body.signer).toMatch(/^0x[0-9a-fA-F]{40}$/);
+  });
+
   it('requires a known scope and a reason', async () => {
     await admin('post', '/admin/pause').send({ scope: 'everything', reason: 'drill' }).expect(400);
     await admin('post', '/admin/pause').send({ scope: 'settlement' }).expect(400);

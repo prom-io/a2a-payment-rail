@@ -70,7 +70,7 @@ contract EscrowHubPauseTest is Test {
         hub.pause();
 
         vm.prank(guardian);
-        vm.expectRevert("EscrowHub: not owner");
+        vm.expectRevert("Ownable2Step: not owner");
         hub.unpause();
 
         vm.expectEmit(true, false, false, false);
@@ -136,7 +136,7 @@ contract EscrowHubPauseTest is Test {
 
     function test_onlyOwnerSetsGuardian() public {
         vm.prank(guardian);
-        vm.expectRevert("EscrowHub: not owner");
+        vm.expectRevert("Ownable2Step: not owner");
         hub.setGuardian(stranger);
 
         vm.expectEmit(true, true, false, false);

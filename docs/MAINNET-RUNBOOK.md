@@ -94,6 +94,10 @@ software.
       operator has run the pause drill (3.4) on staging.
 - [ ] Image to deploy chosen by its immutable `sha-...` tag, and the previous
       tag written down for rollback.
+- [ ] Hub handed over: deployed with `HUB_OWNER=<multisig>` and
+      `HUB_GUARDIAN=<monitoring key>`, the multisig has called
+      `acceptOwnership()`, and `GET /admin/hub` lists no warnings
+      (in particular no `signer_is_owner`, no `ownership_transfer_pending`).
 
 ### 3.2 First boot
 

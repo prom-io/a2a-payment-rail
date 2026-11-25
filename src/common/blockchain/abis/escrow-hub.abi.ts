@@ -8,6 +8,9 @@ export const ESCROW_HUB_ABI = [
   'function escrows(bytes32) external view returns (address agentA, address agentB, uint256 deposit, uint256 budgetLimit, uint256 spent, bool verificationRequired, uint256 ttl, uint256 createdAt, bool active, bool disputed)',
   'function feePercent() external view returns (uint256)',
   'function owner() external view returns (address)',
+  'function pendingOwner() external view returns (address)',
+  'function transferOwnership(address newOwner) external',
+  'function acceptOwnership() external',
   'function guardian() external view returns (address)',
   'function paused() external view returns (bool)',
   'function pause() external',
@@ -21,4 +24,6 @@ export const ESCROW_HUB_ABI = [
   'event Paused(address indexed by)',
   'event Unpaused(address indexed by)',
   'event GuardianChanged(address indexed previousGuardian, address indexed newGuardian)',
+  'event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner)',
+  'event OwnershipTransferred(address indexed previousOwner, address indexed newOwner)',
 ];
