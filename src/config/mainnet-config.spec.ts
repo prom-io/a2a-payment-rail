@@ -243,6 +243,7 @@ describe('.env.mainnet.example', () => {
 
     expect([...new Set(refused)].sort()).toEqual([
       'BLOCKCHAIN_PRIVATE_KEY',
+      'BLOCKCHAIN_RPC_FALLBACK_URLS',
       'BLOCKCHAIN_RPC_URL',
       'CHAIN_ID',
       'CORS_ORIGINS',

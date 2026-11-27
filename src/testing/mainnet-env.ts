@@ -8,6 +8,7 @@ export const SAFE_MAINNET_ENV: Readonly<Record<string, string>> = Object.freeze(
   NETWORK_PROFILE: 'mainnet',
   CHAIN_ID: '8800',
   BLOCKCHAIN_RPC_URL: 'https://rpc.mainnet.example/v1/key',
+  BLOCKCHAIN_RPC_FALLBACK_URLS: 'https://rpc.backup.example/v1/key',
   BLOCKCHAIN_PRIVATE_KEY: '0x' + '4f'.repeat(32),
   ESCROW_HUB_ADDRESS: '0x' + 'a1'.repeat(20),
   JWT_SECRET: 'j'.repeat(48),

@@ -93,6 +93,17 @@ export function findUnsafeMainnetSettings(env: Env): ConfigViolation[] {
     refuse('BLOCKCHAIN_RPC_URL', `"${rpcHost}" is a local node, not mainnet`);
   }
 
+  for (const fallback of text(env, 'BLOCKCHAIN_RPC_FALLBACK_URLS').split(',').map((url) => url.trim()).filter(Boolean)) {
+    const host = hostOf(fallback);
+    if (host === null) {
+      refuse('BLOCKCHAIN_RPC_FALLBACK_URLS', 'contains an entry that is not a URL');
+    } else if (!/^https:\/\//i.test(fallback)) {
+      refuse('BLOCKCHAIN_RPC_FALLBACK_URLS', `"${host}" must use https`);
+    } else if (LOCAL_HOST.test(host)) {
+      refuse('BLOCKCHAIN_RPC_FALLBACK_URLS', `"${host}" is a local node, not mainnet`);
+    }
+  }
+
   const privateKey = text(env, 'BLOCKCHAIN_PRIVATE_KEY').toLowerCase();
   if (!/^0x[0-9a-f]{64}$/.test(privateKey)) {
     refuse('BLOCKCHAIN_PRIVATE_KEY', 'must be set to a 32-byte hex key (without it the anvil development key is used)');

@@ -232,3 +232,27 @@ opt-in; the ones that only finish work somebody else started are on.
 - [DATABASE.md](DATABASE.md): schema handling and the indexes behind the hot queries.
 - [OBSERVABILITY.md](OBSERVABILITY.md): metrics, reconciliation, alerts.
 - [SECURITY.md](SECURITY.md): threat model, spending limits.
+
+## RPC failover
+
+`BLOCKCHAIN_RPC_URL` is the primary; `BLOCKCHAIN_RPC_FALLBACK_URLS` lists
+further endpoints of the same chain, preferably from other providers.
+`FailoverRpcProvider` (`src/common/blockchain/failover-rpc-provider.ts`) sends
+each JSON-RPC request to the first endpoint whose circuit is not open:
+
+- a network error, a timeout (`RPC_TIMEOUT_MS`), a non-2xx answer or a body
+  that is not JSON is a failure of that endpoint, and the same request moves on
+  to the next one;
+- `RPC_BREAKER_FAILURE_THRESHOLD` failures in a row open the circuit; the
+  endpoint is skipped for `RPC_BREAKER_COOLDOWN_MS`, then the next request
+  probes it. The primary takes over again as soon as a probe succeeds;
+- a JSON-RPC error inside a valid answer (a revert, `nonce too low`) is the
+  chain's answer and is never retried elsewhere, so a transaction is not sent
+  twice;
+- with every circuit open the endpoint due soonest is still tried; if nothing
+  answers, callers get a transient `NETWORK_ERROR` and their retry queues take
+  over.
+
+Metrics: `payment_rail_rpc_endpoint_up{endpoint,primary}` (0 while the circuit
+is open) and `payment_rail_rpc_failovers_total{from,to}`. Endpoints are
+labelled by host only: provider URLs usually carry an API key.

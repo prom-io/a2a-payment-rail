@@ -51,6 +51,18 @@ describe('startup config validation', () => {
     ]);
   });
 
+  it('holds fallback RPC endpoints to the rules of the primary', () => {
+    const env = (urls: string) => ({ ...SAFE_MAINNET_ENV, BLOCKCHAIN_RPC_FALLBACK_URLS: urls });
+
+    expect(variables(env('https://a.rpc.example, https://b.rpc.example/v1/key'))).toEqual([]);
+    expect(variables(env('http://b.rpc.example'))).toEqual(['BLOCKCHAIN_RPC_FALLBACK_URLS']);
+    expect(variables(env('https://localhost:8545'))).toEqual(['BLOCKCHAIN_RPC_FALLBACK_URLS']);
+    expect(variables(env('https://a.rpc.example,not a url'))).toEqual(['BLOCKCHAIN_RPC_FALLBACK_URLS']);
+    // the message names the host, never the path with the key
+    const [violation] = findUnsafeMainnetSettings(env('http://b.rpc.example/v1/secret'));
+    expect(violation.message).not.toContain('secret');
+  });
+
   it('refuses a database connection without a certificate check', () => {
     const tls = { ...SAFE_MAINNET_ENV, DATABASE_SSL: 'true' };
 

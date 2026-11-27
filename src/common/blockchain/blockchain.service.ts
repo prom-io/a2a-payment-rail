@@ -1,6 +1,9 @@
-import { Injectable, OnModuleInit, Logger } from '@nestjs/common';
+import { Injectable, OnModuleInit, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ethers } from 'ethers';
+import { Counter, Gauge } from 'prom-client';
+import { MetricsService } from '../../modules/metrics/metrics.service';
+import { FailoverRpcProvider, RpcEndpointStatus } from './failover-rpc-provider';
 import { SignerKeyringService } from './signer-keyring.service';
 
 /** The part of a sent transaction the service needs in order to wait for it. */
@@ -14,7 +17,7 @@ const GWEI = 10n ** 9n;
 @Injectable()
 export class BlockchainService implements OnModuleInit {
   private readonly logger = new Logger(BlockchainService.name);
-  private provider!: ethers.JsonRpcProvider;
+  private provider!: FailoverRpcProvider;
   private wallet!: ethers.Wallet;
   private requiredConfirmations = 1;
   private confirmationTimeoutMs = 0;
@@ -23,11 +26,42 @@ export class BlockchainService implements OnModuleInit {
   constructor(
     private readonly configService: ConfigService,
     private readonly keyring: SignerKeyringService,
+    @Optional() private readonly metrics?: MetricsService,
   ) {}
 
   onModuleInit() {
     const rpcUrl = this.configService.get<string>('blockchain.rpcUrl', 'http://localhost:8545');
-    this.provider = new ethers.JsonRpcProvider(rpcUrl);
+    const fallbacks = this.configService.get<string[]>('blockchain.rpcFallbackUrls', []) ?? [];
+    const failovers = this.metrics
+      ? new Counter({
+          name: 'payment_rail_rpc_failovers_total',
+          help: 'Times requests moved to a different RPC endpoint',
+          labelNames: ['from', 'to'] as const,
+          registers: [this.metrics.registry],
+        })
+      : undefined;
+    this.provider = new FailoverRpcProvider([rpcUrl, ...fallbacks], {
+      failureThreshold: positive(this.configService.get<number>('blockchain.rpcBreakerFailureThreshold', 3), 3),
+      cooldownMs: positive(this.configService.get<number>('blockchain.rpcBreakerCooldownMs', 30_000), 30_000),
+      timeoutMs: positive(this.configService.get<number>('blockchain.rpcTimeoutMs', 10_000), 10_000),
+      onFailover: (from, to) => {
+        this.logger.warn(`RPC failover: ${from} -> ${to}`);
+        failovers?.inc({ from, to });
+      },
+    });
+    if (this.metrics) {
+      const gauge = new Gauge({
+        name: 'payment_rail_rpc_endpoint_up',
+        help: '1 while the circuit of the RPC endpoint is not open',
+        labelNames: ['endpoint', 'primary'] as const,
+        registers: [this.metrics.registry],
+        collect: () => {
+          for (const endpoint of this.rpcStatus()) {
+            gauge.set({ endpoint: endpoint.endpoint, primary: String(endpoint.primary) }, endpoint.state === 'open' ? 0 : 1);
+          }
+        },
+      });
+    }
     // Transactions are always signed by the keyring's current key; a key that
     // is being rotated out is never used to send anything.
     this.wallet = new ethers.Wallet(this.keyring.currentPrivateKey, this.provider);
@@ -39,13 +73,24 @@ export class BlockchainService implements OnModuleInit {
     this.maxFeePerGasWei = BigInt(Math.round(maxFeeGwei * 1e9));
 
     this.logger.log(
-      `Blockchain connected: ${rpcUrl}, wallet: ${this.wallet.address}, ` +
+      `Blockchain connected: ${this.provider.activeEndpoint} (+${fallbacks.length} fallback), ` +
+        `wallet: ${this.wallet.address}, ` +
         `profile: ${this.configService.get<string>('network.name', 'local')}, ` +
         `confirmations: ${this.requiredConfirmations}`,
     );
   }
 
   getProvider(): ethers.JsonRpcProvider { return this.provider; }
+
+  /** State of every RPC endpoint and its circuit breaker; hosts only, never URLs. */
+  rpcStatus(): RpcEndpointStatus[] {
+    return this.provider.endpointStatus();
+  }
+
+  /** False only while every endpoint's circuit is open. */
+  rpcAvailable(): boolean {
+    return this.provider.isAvailable();
+  }
   getWallet(): ethers.Wallet { return this.wallet; }
 
   getContract(address: string, abi: ethers.InterfaceAbi): ethers.Contract {
@@ -92,4 +137,9 @@ export class BlockchainService implements OnModuleInit {
       );
     }
   }
+}
+
+function positive(value: unknown, fallback: number): number {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
