@@ -2,6 +2,23 @@
 
 This document describes how tracing, metrics, dashboards, and alerts are wired for `a2a-payment-rail`.
 
+
+## Probes
+
+| endpoint            | probe     | fails when                                                          |
+|---------------------|-----------|---------------------------------------------------------------------|
+| `GET /health`       | liveness  | the process does not answer (also reports the pause switch)         |
+| `GET /health/live`  | liveness  | same, minimal body                                                  |
+| `GET /health/ready` | readiness | database down, migrations pending, no RPC endpoint up or wrong chain, signer key mismatch or balance below `READINESS_MIN_SIGNER_BALANCE`, shutdown in progress |
+
+`/health/ready` answers 200 `{status: "ready"}` or 503 `{status: "not_ready"}`
+with every check and its detail. Migrations are skipped under schema sync;
+RPC and signer are skipped without `ESCROW_HUB_ADDRESS` (off-chain bookkeeping).
+On-chain answers are cached for `READINESS_CHAIN_CACHE_MS` (10 s). A failing
+readiness takes the instance out of rotation; it is never a reason to restart
+it, so orchestrators must not use it as the liveness probe. The gauge
+`payment_rail_ready` follows the last check.
+
 ## Tracing
 
 - Bootstrap file: `src/observability/tracing.ts`

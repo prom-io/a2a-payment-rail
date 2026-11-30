@@ -35,6 +35,22 @@ describe('Payment Rail (e2e)', () => {
     });
   });
 
+  describe('/health/live and /health/ready (GET)', () => {
+    it('answers the liveness probe', () => {
+      return request(app.getHttpServer()).get('/health/live').expect(200).expect({ status: 'ok' });
+    });
+
+    it('is ready: database up, schema from sync, no hub so no RPC needed', async () => {
+      const res = await request(app.getHttpServer()).get('/health/ready').expect(200);
+
+      expect(res.body).toMatchObject({ status: 'ready', ready: true, shuttingDown: false });
+      expect(res.body.checks.database.status).toBe('ok');
+      expect(res.body.checks.migrations.status).toBe('skipped');
+      expect(res.body.checks.rpc.status).toBe('skipped');
+      expect(res.body.checks.signer.status).toBe('skipped');
+    });
+  });
+
   describe('/escrow (POST)', () => {
     it('should open an escrow session', () => {
       return request(app.getHttpServer())
