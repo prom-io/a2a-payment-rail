@@ -9,6 +9,7 @@ import { RpcEndpointStatus } from '../../common/blockchain/failover-rpc-provider
 import { SignerKeyringService } from '../../common/blockchain/signer-keyring.service';
 import { MIGRATIONS_TABLE } from '../../common/database/database-options';
 import { MetricsService } from '../metrics/metrics.service';
+import { DrainService } from '../ops/drain.service';
 
 export type CheckStatus = 'ok' | 'fail' | 'skipped';
 
@@ -72,6 +73,7 @@ export class ReadinessService {
     private readonly keyring: SignerKeyringService,
     config: ConfigService,
     @Optional() metrics?: MetricsService,
+    @Optional() private readonly drain?: DrainService,
   ) {
     this.hubConfigured = String(config.get('ESCROW_HUB_ADDRESS', '') ?? '').trim() !== '';
     this.synchronize = Boolean(dataSource.options?.synchronize);
@@ -99,7 +101,7 @@ export class ReadinessService {
   }
 
   get isShuttingDown(): boolean {
-    return this.shuttingDown;
+    return this.shuttingDown || Boolean(this.drain?.isDraining);
   }
 
   async check(): Promise<Readiness> {
@@ -109,10 +111,11 @@ export class ReadinessService {
       this.checkChain(),
     ]);
     const checks = { database, migrations, rpc: chain.rpc, signer: chain.signer };
-    const ready = !this.shuttingDown && Object.values(checks).every((check) => check.status !== 'fail');
+    const shuttingDown = this.isShuttingDown;
+    const ready = !shuttingDown && Object.values(checks).every((check) => check.status !== 'fail');
     const result: Readiness = {
       ready,
-      shuttingDown: this.shuttingDown,
+      shuttingDown,
       checks,
       checkedAt: new Date(this.now()).toISOString(),
     };
@@ -121,7 +124,7 @@ export class ReadinessService {
         .filter(([, check]) => check.status === 'fail')
         .map(([name, check]) => `${name}: ${check.detail ?? 'failed'}`);
       if (ready) this.logger.log('Ready to take traffic');
-      else this.logger.warn(`Not ready: ${this.shuttingDown ? 'shutting down' : failing.join('; ')}`);
+      else this.logger.warn(`Not ready: ${shuttingDown ? 'shutting down' : failing.join('; ')}`);
     }
     this.last = result;
     return result;

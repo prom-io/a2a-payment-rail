@@ -6,6 +6,7 @@ import { FeeLedgerService } from '../fees/fee-ledger.service';
 import { FeePolicyService } from '../fees/fee-policy.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { PauseService } from '../ops/pause.service';
+import { DrainService } from '../ops/drain.service';
 import { configStub, pauseStub } from '../../testing/stubs';
 import { SettlementRetryService } from './settlement-retry.service';
 import { SettlementService, isHubPausedRevert } from './settlement.service';
@@ -18,7 +19,7 @@ function chainError(code: string, message = code): Error {
   return Object.assign(new Error(message), { code });
 }
 
-function build(config: Record<string, unknown> = {}) {
+function build(config: Record<string, unknown> = {}, drain?: DrainService) {
   const rows = new Map<string, Settlement>();
   let seq = 0;
   const repo = {
@@ -60,12 +61,40 @@ function build(config: Record<string, unknown> = {}) {
     pause as unknown as PauseService,
   );
   const mined = (hash = '0xtx') => ({ hash, wait: jest.fn().mockResolvedValue({ hash }) });
-  return { service, repo, settleBatch, provider, mined, feeLedger, webhooks, blockchain, pause, retry: new SettlementRetryService(service, pause as unknown as PauseService, config$) };
+  return { service, repo, settleBatch, provider, mined, feeLedger, webhooks, blockchain, pause, retry: new SettlementRetryService(service, pause as unknown as PauseService, config$, drain) };
 }
 
 const input = { escrowId: ESCROW, receiptsHash: HASH, totalAmount: '1.5' };
 
 describe('settlement retry queue', () => {
+  it('completes the attempt in flight on shutdown and leaves the rest queued', async () => {
+    const drain = new DrainService(configStub({ SHUTDOWN_DRAIN_TIMEOUT_MS: 5_000 }));
+    const { service, settleBatch, retry, mined } = build({}, drain);
+    settleBatch.mockRejectedValue(chainError('TIMEOUT'));
+    const first = await service.settleBatch(input);
+    const second = await service.settleBatch(input);
+    expect([first.status, second.status]).toEqual([SettlementStatus.RETRYING, SettlementStatus.RETRYING]);
+
+    settleBatch.mockReset();
+    let confirm!: () => void;
+    settleBatch.mockImplementationOnce(
+      () => new Promise((resolve) => (confirm = () => resolve(mined('0xin-flight')))),
+    );
+    const later = new Date(Date.now() + 3_600_000);
+    const run = retry.processDue(later);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(drain.running()).toEqual(['settlement-retry']);
+
+    const shutdown = drain.drain('SIGTERM');
+    confirm();
+    const [result] = await Promise.all([run, shutdown]);
+
+    expect(result).toMatchObject({ attempted: 1, settled: 1, interrupted: true });
+    expect(first).toMatchObject({ status: SettlementStatus.SETTLED, txHash: '0xin-flight' });
+    expect(second.status).toBe(SettlementStatus.RETRYING);
+    expect(await retry.processDue(later)).toMatchObject({ ran: false, attempted: 0 });
+  });
+
   it('keeps a batch queued while the hub is paused on-chain, without using up attempts', async () => {
     const { service, settleBatch, mined, webhooks } = build();
     const paused = Object.assign(chainError('CALL_EXCEPTION', 'execution reverted: "EscrowHub: paused"'), {

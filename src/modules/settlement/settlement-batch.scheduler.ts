@@ -1,10 +1,11 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PaymentReceipt } from '../receipts/entities/payment-receipt.entity';
 import { ReceiptsService } from '../receipts/receipts.service';
 import { calldataGas, packReceiptsCompact } from './batch-calldata.util';
 import { SettlementService } from './settlement.service';
 import { PauseScope, PauseService } from '../ops/pause.service';
+import { DrainService } from '../ops/drain.service';
 import { Amount } from '../../common/money/amount';
 
 export interface BatchRunResult {
@@ -14,6 +15,8 @@ export interface BatchRunResult {
   batches: number;
   receipts: number;
   failed: number;
+  /** True when shutdown began during the run and the remaining batches were left for later. */
+  interrupted?: boolean;
 }
 
 /**
@@ -44,6 +47,7 @@ export class SettlementBatchScheduler implements OnModuleInit, OnModuleDestroy {
     private readonly settlementService: SettlementService,
     private readonly pauseService: PauseService,
     configService: ConfigService,
+    @Optional() private readonly drain?: DrainService,
   ) {
     this.enabled = configService.get<boolean>('settlement.batch.enabled', false);
     this.windowMs = configService.get<number>('settlement.batch.windowMs', 60_000);
@@ -79,6 +83,9 @@ export class SettlementBatchScheduler implements OnModuleInit, OnModuleDestroy {
     // A slow chain must not let two ticks settle the same receipts twice.
     // Paused: receipts keep accumulating and are batched after the resume.
     if (this.running || this.pauseService.isPaused(PauseScope.SETTLEMENT)) return result;
+    // Shutting down: no new run; unsettled receipts wait for the next instance.
+    const work = this.drain ? this.drain.begin('settlement-batch') : { done: () => undefined };
+    if (!work) return result;
     this.running = true;
     try {
       result.ran = true;
@@ -87,6 +94,11 @@ export class SettlementBatchScheduler implements OnModuleInit, OnModuleDestroy {
 
       for (const [escrowId, receipts] of groupByEscrow(pending)) {
         for (const chunk of this.dueChunks(receipts, now)) {
+          // Draining: the batch being settled finishes, the next one is left alone.
+          if (this.drain?.isDraining) {
+            result.interrupted = true;
+            return result;
+          }
           try {
             await this.settleChunk(escrowId, chunk);
             result.batches += 1;
@@ -102,6 +114,7 @@ export class SettlementBatchScheduler implements OnModuleInit, OnModuleDestroy {
       return result;
     } finally {
       this.running = false;
+      work.done();
     }
   }
 

@@ -348,3 +348,23 @@ committed as an intentional update to `.gas-snapshot`.
 This document tracks protocol version `1`. Breaking changes to the receipt
 canonical JSON, the packed calldata layout, or the storage slots used by the
 access list bump the major version and require a contract migration.
+
+## Shutdown
+
+The batch scheduler and the retry queue drain on SIGTERM
+(`src/modules/ops/drain.service.ts`):
+
+1. `GET /health/ready` turns 503 at once; the instance then waits
+   `SHUTDOWN_READINESS_DELAY_MS` so the load balancer stops routing to it.
+2. Neither worker starts a new run, and a run in progress stops before its
+   next item: the batch being settled, or the retry being attempted, finishes,
+   including waiting for its confirmations, and records its outcome.
+3. Shutdown waits for that at most `SHUTDOWN_DRAIN_TIMEOUT_MS` (25 s). What is
+   still running then is cut off; its row keeps the last recorded state and the
+   tx hash, and the next instance resumes from there without paying twice.
+4. Only then are the HTTP server and the database pool closed.
+
+Receipts not yet batched and settlements still due simply stay in the tables
+for the next instance. The orchestrator's grace period must exceed
+`SHUTDOWN_READINESS_DELAY_MS + SHUTDOWN_DRAIN_TIMEOUT_MS`.
+`payment_rail_worker_runs_in_flight{worker}` shows what a shutdown would wait for.

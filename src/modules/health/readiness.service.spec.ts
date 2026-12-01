@@ -4,6 +4,7 @@ import { BlockchainService } from '../../common/blockchain/blockchain.service';
 import { SignerKeyringService } from '../../common/blockchain/signer-keyring.service';
 import { configStub } from '../../testing/stubs';
 import { MetricsService } from '../metrics/metrics.service';
+import { DrainService } from '../ops/drain.service';
 import { ReadinessService } from './readiness.service';
 
 const SIGNER = ethers.getAddress('0x' + '5e'.repeat(20));
@@ -13,6 +14,7 @@ function build(options: {
   synchronize?: boolean;
   migrations?: string[];
   applied?: string[] | Error;
+  drain?: DrainService;
 } = {}) {
   const migrations = (options.migrations ?? ['Baseline1794931500000']).map((name) => ({ name }));
   const query = jest.fn(async (sql: string) => {
@@ -39,6 +41,7 @@ function build(options: {
     keyring as unknown as SignerKeyringService,
     configStub({ ESCROW_HUB_ADDRESS: '0x' + 'a1'.repeat(20), CHAIN_ID: '8800', ...options.config }),
     metrics,
+    options.drain,
   );
   let clock = 1_000_000;
   service.now = () => clock;
@@ -183,6 +186,16 @@ describe('ReadinessService', () => {
     expect(service.isShuttingDown).toBe(true);
     expect(result).toMatchObject({ ready: false, shuttingDown: true });
     expect(result.checks.database.status).toBe('ok');
+  });
+
+  it('follows the worker drain: not ready as soon as shutdown draining starts', async () => {
+    const drain = new DrainService(configStub());
+    const { service } = build({ drain });
+    expect((await service.check()).ready).toBe(true);
+
+    await drain.drain('SIGTERM');
+
+    expect(await service.check()).toMatchObject({ ready: false, shuttingDown: true });
   });
 
   it('exports the outcome of the last check as a gauge', async () => {

@@ -1,4 +1,5 @@
 import { PauseService } from '../ops/pause.service';
+import { DrainService } from '../ops/drain.service';
 import { configStub, pauseStub } from '../../testing/stubs';
 import { unpackReceiptsCompact } from './batch-calldata.util';
 import { PaymentReceipt } from '../receipts/entities/payment-receipt.entity';
@@ -29,7 +30,7 @@ function receipt(escrowId: string, ageMs: number, amount = '1'): PaymentReceipt 
   } as PaymentReceipt;
 }
 
-function build(pending: PaymentReceipt[], config: Record<string, unknown> = {}) {
+function build(pending: PaymentReceipt[], config: Record<string, unknown> = {}, drain?: DrainService) {
   const receipts = {
     findUnsettled: jest.fn().mockResolvedValue(pending),
     markSettled: jest.fn().mockResolvedValue(undefined),
@@ -51,11 +52,52 @@ function build(pending: PaymentReceipt[], config: Record<string, unknown> = {}) 
       'settlement.batch.maxReceipts': 3,
       ...config,
     }),
+    drain,
   );
   return { scheduler, receipts, settlements, pause };
 }
 
 describe('SettlementBatchScheduler', () => {
+  describe('graceful drain', () => {
+    it('starts no run once shutdown has begun', async () => {
+      const drain = new DrainService(configStub());
+      const { scheduler, receipts } = build([receipt(ESCROW_A, 120_000)], {}, drain);
+      await drain.drain('SIGTERM');
+
+      const result = await scheduler.runOnce(NOW);
+
+      expect(result).toMatchObject({ ran: false, batches: 0 });
+      expect(receipts.findUnsettled).not.toHaveBeenCalled();
+    });
+
+    it('finishes the batch in flight, leaves the next ones, and lets shutdown wait for it', async () => {
+      const drain = new DrainService(configStub({ SHUTDOWN_DRAIN_TIMEOUT_MS: 5_000 }));
+      const pending = [receipt(ESCROW_A, 120_000), receipt(ESCROW_B, 120_000)];
+      const { scheduler, receipts, settlements } = build(pending, {}, drain);
+      let release!: () => void;
+      settlements.settleBatch.mockImplementationOnce(
+        (input) =>
+          new Promise((resolve) => {
+            release = () => resolve({ id: 'settlement-a', status: SettlementStatus.SETTLED, ...input });
+          }),
+      );
+
+      const run = scheduler.runOnce(NOW);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(drain.running()).toEqual(['settlement-batch']);
+
+      const shutdown = drain.drain('SIGTERM');
+      release();
+      const [result, drained] = await Promise.all([run, shutdown]);
+
+      expect(result).toMatchObject({ ran: true, batches: 1, interrupted: true });
+      expect(settlements.settleBatch).toHaveBeenCalledTimes(1);
+      // the receipts of the settled batch are attached before the run ends
+      expect(receipts.markSettled).toHaveBeenCalledWith(expect.any(Array), 'settlement-a');
+      expect(drained).toMatchObject({ drained: 1, abandoned: [] });
+    });
+  });
+
   it('leaves receipts alone while the window is open and the cap is not reached', async () => {
     const { scheduler, settlements } = build([receipt(ESCROW_A, 10_000), receipt(ESCROW_A, 5_000)]);
 
