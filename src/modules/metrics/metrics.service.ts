@@ -5,6 +5,7 @@ import {
   Counter,
   Histogram,
 } from 'prom-client';
+import { SloMetrics } from './slo-metrics';
 
 @Injectable()
 export class MetricsService implements OnModuleInit {
@@ -24,6 +25,9 @@ export class MetricsService implements OnModuleInit {
     buckets: parseBuckets(process.env.METRICS_HTTP_BUCKETS),
     registers: [this.registry],
   });
+
+  /** SLO indicators; fed by observe() for the API and by SettlementService for payouts. */
+  readonly slo = new SloMetrics(this.registry);
 
   onModuleInit(): void {
     collectDefaultMetrics({ register: this.registry, prefix: 'payment_rail_' });
@@ -46,6 +50,7 @@ export class MetricsService implements OnModuleInit {
     };
     this.httpRequestsTotal.inc(labels);
     this.httpRequestDuration.observe(labels, durationMs / 1000);
+    this.slo.recordRequest(route, status);
   }
 }
 

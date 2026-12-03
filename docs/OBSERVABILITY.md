@@ -2,7 +2,6 @@
 
 This document describes how tracing, metrics, dashboards, and alerts are wired for `a2a-payment-rail`.
 
-
 ## Probes
 
 | endpoint            | probe     | fails when                                                          |
@@ -37,6 +36,30 @@ it, so orchestrators must not use it as the liveness probe. The gauge
   - `http_request_duration_seconds_bucket{...}`
 - Bucket tuning:
   - Use `METRICS_HTTP_BUCKETS` to override histogram buckets (`comma-separated seconds`)
+
+## Service level objectives
+
+`src/modules/metrics/slo-metrics.ts` exports the indicators; the targets come
+from the environment and are exported as well, so rules and dashboards read
+them from the service.
+
+| SLO                  | good event                                                        | default target | series |
+|----------------------|-------------------------------------------------------------------|----------------|--------|
+| `api_availability`   | an API request answered below 500 (probes, `/metrics`, docs excluded) | 99.9 %     | `payment_rail_slo_api_requests_total{outcome="good"\|"bad"}` |
+| `settlement_latency` | a settlement settled within `SLO_SETTLEMENT_LATENCY_SECONDS` (300 s) of its creation | 99 % | `payment_rail_settlement_latency_seconds{outcome}` |
+| `settlement_success` | a settlement that ends `settled`, not `rejected` or `dead_letter` | 99.5 %        | `payment_rail_slo_settlements_total{outcome}` |
+
+- `payment_rail_slo_objective{slo}` is the target as a ratio,
+  `payment_rail_slo_settlement_latency_threshold_seconds` the latency
+  threshold; the histogram always has a bucket exactly at that threshold.
+- Targets: `SLO_API_AVAILABILITY_TARGET`, `SLO_SETTLEMENT_LATENCY_TARGET`,
+  `SLO_SETTLEMENT_LATENCY_SECONDS`, `SLO_SETTLEMENT_SUCCESS_TARGET`. A value
+  that is not a ratio stops the service at startup.
+- A 503 from the emergency pause counts against availability on purpose: to an
+  integrator a paused rail is an unavailable one.
+- Latency runs from the settlement row being created to its final state, so
+  retries and waiting for confirmations are inside it. A replayed settlement
+  is counted again when it reaches its new final state.
 
 ## Reconciliation
 

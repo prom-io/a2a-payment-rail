@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
 import { In, LessThanOrEqual, Repository } from 'typeorm';
@@ -12,6 +12,7 @@ import { FeeLedgerService } from '../fees/fee-ledger.service';
 import { WebhookEvent } from '../webhooks/webhook-events';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { PauseScope, PauseService } from '../ops/pause.service';
+import { MetricsService } from '../metrics/metrics.service';
 
 /** Batch parameters; the amount is a decimal string when it comes from the scheduler. */
 export interface SettleBatchInput {
@@ -58,6 +59,7 @@ export class SettlementService {
     private readonly feeLedgerService: FeeLedgerService,
     private readonly webhooksService: WebhooksService,
     private readonly pauseService: PauseService,
+    @Optional() private readonly metrics?: MetricsService,
   ) {
     this.escrowHubAddress = this.configService.get<string>('ESCROW_HUB_ADDRESS', '');
     this.maxAttempts = this.configService.get<number>('settlement.retry.maxAttempts', 5);
@@ -141,8 +143,23 @@ export class SettlementService {
       );
     }
     const saved = await this.settlementRepo.save(settlement);
+    this.recordSlo(saved, now);
     this.emitOutcome(saved);
     return saved;
+  }
+
+  /** Final outcomes feed the settlement latency and success SLOs. */
+  private recordSlo(settlement: Settlement, now: Date): void {
+    if (!this.metrics) return;
+    const outcome =
+      settlement.status === SettlementStatus.SETTLED
+        ? 'settled'
+        : settlement.status === SettlementStatus.REJECTED
+          ? 'rejected'
+          : settlement.status === SettlementStatus.DEAD_LETTER
+            ? 'dead_letter'
+            : null;
+    if (outcome) this.metrics.slo.recordSettlement(outcome, settlement.createdAt, now);
   }
 
   // Only final outcomes are announced; "retrying" is the rail's own business.

@@ -6,6 +6,7 @@ import { FeeLedgerService } from '../fees/fee-ledger.service';
 import { FeePolicyService } from '../fees/fee-policy.service';
 import { WebhooksService } from '../webhooks/webhooks.service';
 import { PauseService } from '../ops/pause.service';
+import { MetricsService } from '../metrics/metrics.service';
 import { DrainService } from '../ops/drain.service';
 import { configStub, pauseStub } from '../../testing/stubs';
 import { SettlementRetryService } from './settlement-retry.service';
@@ -20,6 +21,7 @@ function chainError(code: string, message = code): Error {
 }
 
 function build(config: Record<string, unknown> = {}, drain?: DrainService) {
+  const metrics = new MetricsService();
   const rows = new Map<string, Settlement>();
   let seq = 0;
   const repo = {
@@ -59,14 +61,35 @@ function build(config: Record<string, unknown> = {}, drain?: DrainService) {
     feeLedger as unknown as FeeLedgerService,
     webhooks as unknown as WebhooksService,
     pause as unknown as PauseService,
+    metrics,
   );
   const mined = (hash = '0xtx') => ({ hash, wait: jest.fn().mockResolvedValue({ hash }) });
-  return { service, repo, settleBatch, provider, mined, feeLedger, webhooks, blockchain, pause, retry: new SettlementRetryService(service, pause as unknown as PauseService, config$, drain) };
+  return { metrics, service, repo, settleBatch, provider, mined, feeLedger, webhooks, blockchain, pause, retry: new SettlementRetryService(service, pause as unknown as PauseService, config$, drain) };
 }
 
 const input = { escrowId: ESCROW, receiptsHash: HASH, totalAmount: '1.5' };
 
 describe('settlement retry queue', () => {
+  it('feeds the settlement SLOs with final outcomes only', async () => {
+    const { service, settleBatch, mined, metrics, repo } = build();
+    repo.create.mockImplementation((data) => ({ attempts: 0, txHash: null, createdAt: new Date(NOW.getTime() - 90_000), ...data }));
+
+    settleBatch.mockRejectedValueOnce(chainError('TIMEOUT'));
+    const retried = await service.settleBatch(input);
+    settleBatch.mockResolvedValueOnce(mined('0xok'));
+    await service.attempt(retried, NOW);
+    settleBatch.mockRejectedValueOnce(chainError('CALL_EXCEPTION', 'EscrowHub: not active'));
+    await service.settleBatch(input);
+
+    const text = await metrics.registry.metrics();
+    expect(text).toContain('payment_rail_slo_settlements_total{outcome="settled"} 1');
+    expect(text).toContain('payment_rail_slo_settlements_total{outcome="rejected"} 1');
+    expect(text).toContain('payment_rail_slo_settlements_total{outcome="dead_letter"} 0');
+    // created 90 s before NOW, settled at NOW: inside the 120 s bucket, not the 60 s one
+    expect(text).toMatch(/payment_rail_settlement_latency_seconds_bucket\{(le="60",outcome="settled"|outcome="settled",le="60")\} 0/);
+    expect(text).toMatch(/payment_rail_settlement_latency_seconds_bucket\{(le="120",outcome="settled"|outcome="settled",le="120")\} 1/);
+  });
+
   it('completes the attempt in flight on shutdown and leaves the rest queued', async () => {
     const drain = new DrainService(configStub({ SHUTDOWN_DRAIN_TIMEOUT_MS: 5_000 }));
     const { service, settleBatch, retry, mined } = build({}, drain);
