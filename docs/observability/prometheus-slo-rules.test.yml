@@ -1,0 +1,218 @@
+# promtool unit tests for prometheus-slo-rules.yml
+#   promtool test rules docs/observability/prometheus-slo-rules.test.yml
+rule_files:
+  - prometheus-slo-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: api errors at 10 percent page fast, medium and slow
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_slo_api_requests_total{outcome="good"}'
+        values: '0+90x100'
+      - series: 'payment_rail_slo_api_requests_total{outcome="bad"}'
+        values: '0+10x100'
+    promql_expr_test:
+      - expr: payment_rail:slo_api_errors:ratio_rate5m
+        eval_time: 30m
+        exp_samples:
+          - labels: 'payment_rail:slo_api_errors:ratio_rate5m'
+            value: 0.1
+      - expr: payment_rail:slo_error_budget:ratio{slo="api_availability"}
+        eval_time: 30m
+        exp_samples:
+          - labels: 'payment_rail:slo_error_budget:ratio{slo="api_availability"}'
+            value: 0.0010000000000000009
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: api_availability
+              window: 1h
+            exp_annotations:
+              summary: "API availability SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+              description: "The share of API requests answered with a 5xx is above 14.4x the error budget over 1h and 5m."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnMedium
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: api_availability
+              window: 6h
+            exp_annotations:
+              summary: "API availability SLO: spending the 30-day error budget 6x too fast: 5% of it in the last 6 hours"
+              description: "The share of API requests answered with a 5xx is above 6x the error budget over 6h and 30m."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnSlow
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              slo: api_availability
+              window: 3d
+            exp_annotations:
+              summary: "API availability SLO: spending the 30-day error budget faster than it accrues over the last 3 days"
+              description: "The share of API requests answered with a 5xx is above 1x the error budget over 3d and 6h."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+  - name: api errors well inside the budget stay quiet
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_slo_api_requests_total{outcome="good"}'
+        values: '0+10000x100'
+      - series: 'payment_rail_slo_api_requests_total{outcome="bad"}'
+        values: '0+5x100'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnMedium
+        exp_alerts: []
+  - name: an api error spike that is over does not page
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_slo_api_requests_total{outcome="good"}'
+        values: '0+90x30 2700+100x40'
+      - series: 'payment_rail_slo_api_requests_total{outcome="bad"}'
+        values: '0+10x30 300+0x40'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+  - name: half of the settlements slower than the threshold
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}'
+        values: '0+5x100'
+      - series: 'payment_rail_settlement_latency_seconds_count{outcome="settled"}'
+        values: '0+10x100'
+    promql_expr_test:
+      - expr: payment_rail:slo_settlement_slow:ratio_rate1h
+        eval_time: 70m
+        exp_samples:
+          - labels: 'payment_rail:slo_settlement_slow:ratio_rate1h'
+            value: 0.5
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailSettlementLatencyBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: settlement_latency
+              window: 1h
+            exp_annotations:
+              summary: "Settlement latency SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+              description: "The share of settlements confirmed later than the latency threshold is above 14.4x the error budget over 1h and 5m."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+  - name: settlements inside the threshold stay quiet
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}'
+        values: '0+10x100'
+      - series: 'payment_rail_settlement_latency_seconds_count{outcome="settled"}'
+        values: '0+10x100'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailSettlementLatencyBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PaymentRailSettlementLatencyBudgetBurnSlow
+        exp_alerts: []
+  - name: dead-lettered settlements burn the success budget
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_slo_settlements_total{outcome="settled"}'
+        values: '0+8x100'
+      - series: 'payment_rail_slo_settlements_total{outcome="rejected"}'
+        values: '0+0x100'
+      - series: 'payment_rail_slo_settlements_total{outcome="dead_letter"}'
+        values: '0+2x100'
+    promql_expr_test:
+      - expr: payment_rail:slo_settlement_failures:ratio_rate1h
+        eval_time: 70m
+        exp_samples:
+          - labels: 'payment_rail:slo_settlement_failures:ratio_rate1h'
+            value: 0.2
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailSettlementSuccessBudgetBurnFast
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: settlement_success
+              window: 1h
+            exp_annotations:
+              summary: "Settlement success SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+              description: "The share of settlements that ended rejected or dead-lettered is above 14.4x the error budget over 1h and 5m."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - eval_time: 70m
+        alertname: PaymentRailSettlementSuccessBudgetBurnMedium
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              slo: settlement_success
+              window: 6h
+            exp_annotations:
+              summary: "Settlement success SLO: spending the 30-day error budget 6x too fast: 5% of it in the last 6 hours"
+              description: "The share of settlements that ended rejected or dead-lettered is above 6x the error budget over 6h and 30m."
+              runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+  - name: no traffic means no alert
+    interval: 1m
+    input_series:
+      - series: 'payment_rail_slo_objective{slo="api_availability"}'
+        values: '0.999+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_latency"}'
+        values: '0.99+0x300'
+      - series: 'payment_rail_slo_objective{slo="settlement_success"}'
+        values: '0.995+0x300'
+      - series: 'payment_rail_slo_api_requests_total{outcome="good"}'
+        values: '0+0x100'
+      - series: 'payment_rail_slo_api_requests_total{outcome="bad"}'
+        values: '0+0x100'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnFast
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: PaymentRailApiAvailabilityBudgetBurnSlow
+        exp_alerts: []

@@ -61,6 +61,40 @@ them from the service.
   retries and waiting for confirmations are inside it. A replayed settlement
   is counted again when it reaches its new final state.
 
+### SLO burn-rate alerts
+
+`docs/observability/prometheus-slo-rules.yml` records the error ratio of each
+SLO over 5m, 30m, 1h, 2h, 6h, 1d and 3d
+(`payment_rail:slo_api_errors:ratio_rate<window>`,
+`payment_rail:slo_settlement_slow:ratio_rate<window>`,
+`payment_rail:slo_settlement_failures:ratio_rate<window>`) and the error
+budget `payment_rail:slo_error_budget:ratio{slo}` = 1 - objective. Alerts burn
+that budget, 30-day window, multi-window multi-burn-rate:
+
+| alert suffix         | long / short window | burn rate | for | severity | means |
+|----------------------|---------------------|-----------|-----|----------|-------|
+| `BudgetBurnFast`     | 1h / 5m             | 14.4x     | 2m  | critical | 2 % of the monthly budget gone in an hour |
+| `BudgetBurnMedium`   | 6h / 30m            | 6x        | 15m | critical | 5 % gone in six hours |
+| `BudgetBurnSlow`     | 3d / 6h             | 1x        | 1h  | warning  | the budget will not last the month |
+
+for each of `PaymentRailApiAvailability*`, `PaymentRailSettlementLatency*`
+and `PaymentRailSettlementSuccess*`. Both windows must exceed the rate: the
+long one shows the burn is real, the short one that it is still going on, so
+an alert clears within minutes once the cause is fixed. Without traffic the
+ratios are undefined and nothing fires.
+
+First response: `PaymentRailApiAvailability*` - the HTTP alerts and logs
+above; a pause counts as unavailability, check `GET /admin/pause`.
+`PaymentRailSettlementLatency*` - RPC health (`payment_rail_rpc_endpoint_up`,
+`GET /health/ready`), gas above the profile cap, the retry queue length.
+`PaymentRailSettlementSuccess*` - `GET /settlements/dead-letter` for the
+errors, and whether the hub is paused on-chain (`GET /admin/hub`).
+
+The latency rules read the bucket `le="300"`; it must match
+`SLO_SETTLEMENT_LATENCY_SECONDS`. `promtool test rules
+docs/observability/prometheus-slo-rules.test.yml` pins the behaviour and runs
+in CI (job `prometheus rules`).
+
 ## Reconciliation
 
 `ReconciliationService` (`src/modules/reconciliation/`) compares the ledger

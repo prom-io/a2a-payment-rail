@@ -196,6 +196,23 @@ jobs:
       - name: Check migrations against the entities
         run: npm run migration:verify
 
+  # Recording and burn-rate rules for the SLOs: syntax, and the promtool unit
+  # tests that pin which traffic pages and which does not.
+  prometheus-rules:
+    name: prometheus rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check and test rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/docs/observability:/rules" -w /rules prom/prometheus:v2.53.0 \
+            check rules prometheus-slo-rules.yml
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/docs/observability:/rules" -w /rules prom/prometheus:v2.53.0 \
+            test rules prometheus-slo-rules.test.yml
+
   contracts:
     name: contract tests
     runs-on: ubuntu-latest

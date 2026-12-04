@@ -1,0 +1,292 @@
+# SLO recording and burn-rate alert rules for a2a-payment-rail.
+#
+# The indicators and the targets come from the service
+# (src/modules/metrics/slo-metrics.ts):
+#
+#   payment_rail_slo_api_requests_total{outcome="good"|"bad"}
+#   payment_rail_settlement_latency_seconds{outcome}            histogram
+#   payment_rail_slo_settlements_total{outcome}
+#   payment_rail_slo_objective{slo}                             target ratio
+#
+# Error budget = 1 - objective, over a 30-day window. Alerts use the
+# multi-window, multi-burn-rate scheme: a long window proves the burn is real,
+# a short window proves it is still happening, so an alert resolves within
+# minutes of the cause going away.
+#
+# The latency SLI reads the bucket le="300", which must equal
+# SLO_SETTLEMENT_LATENCY_SECONDS (the service always exposes a bucket at the
+# threshold). Change both together.
+#
+# Check and test:
+#   promtool check rules docs/observability/prometheus-slo-rules.yml
+#   promtool test rules docs/observability/prometheus-slo-rules.test.yml
+
+groups:
+  - name: payment-rail-slo-api-availability-recording
+    interval: 30s
+    rules:
+      - record: payment_rail:slo_api_errors:ratio_rate5m
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[5m]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[5m]))
+      - record: payment_rail:slo_api_errors:ratio_rate30m
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[30m]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[30m]))
+      - record: payment_rail:slo_api_errors:ratio_rate1h
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[1h]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[1h]))
+      - record: payment_rail:slo_api_errors:ratio_rate2h
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[2h]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[2h]))
+      - record: payment_rail:slo_api_errors:ratio_rate6h
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[6h]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[6h]))
+      - record: payment_rail:slo_api_errors:ratio_rate1d
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[1d]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[1d]))
+      - record: payment_rail:slo_api_errors:ratio_rate3d
+        expr: |
+          sum(rate(payment_rail_slo_api_requests_total{outcome="bad"}[3d]))
+          /
+          sum(rate(payment_rail_slo_api_requests_total[3d]))
+      - record: payment_rail:slo_error_budget:ratio
+        labels:
+          slo: api_availability
+        expr: 1 - max(payment_rail_slo_objective{slo="api_availability"})
+  - name: payment-rail-slo-settlement-latency-recording
+    interval: 30s
+    rules:
+      - record: payment_rail:slo_settlement_slow:ratio_rate5m
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[5m]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[5m]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate30m
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[30m]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[30m]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate1h
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[1h]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[1h]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate2h
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[2h]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[2h]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate6h
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[6h]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[6h]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate1d
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[1d]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[1d]))
+          )
+      - record: payment_rail:slo_settlement_slow:ratio_rate3d
+        expr: |
+          1 - (
+            sum(rate(payment_rail_settlement_latency_seconds_bucket{outcome="settled",le="300"}[3d]))
+            /
+            sum(rate(payment_rail_settlement_latency_seconds_count{outcome="settled"}[3d]))
+          )
+      - record: payment_rail:slo_error_budget:ratio
+        labels:
+          slo: settlement_latency
+        expr: 1 - max(payment_rail_slo_objective{slo="settlement_latency"})
+  - name: payment-rail-slo-settlement-success-recording
+    interval: 30s
+    rules:
+      - record: payment_rail:slo_settlement_failures:ratio_rate5m
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[5m]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[5m]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate30m
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[30m]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[30m]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate1h
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[1h]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[1h]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate2h
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[2h]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[2h]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate6h
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[6h]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[6h]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate1d
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[1d]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[1d]))
+      - record: payment_rail:slo_settlement_failures:ratio_rate3d
+        expr: |
+          sum(rate(payment_rail_slo_settlements_total{outcome=~"rejected|dead_letter"}[3d]))
+          /
+          sum(rate(payment_rail_slo_settlements_total[3d]))
+      - record: payment_rail:slo_error_budget:ratio
+        labels:
+          slo: settlement_success
+        expr: 1 - max(payment_rail_slo_objective{slo="settlement_success"})
+  - name: payment-rail-slo-alerts
+    rules:
+      - alert: PaymentRailApiAvailabilityBudgetBurnFast
+        expr: |
+          payment_rail:slo_api_errors:ratio_rate1h > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+          and
+          payment_rail:slo_api_errors:ratio_rate5m > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+        for: 2m
+        labels:
+          severity: critical
+          slo: api_availability
+          window: 1h
+        annotations:
+          summary: "API availability SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+          description: "The share of API requests answered with a 5xx is above 14.4x the error budget over 1h and 5m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailApiAvailabilityBudgetBurnMedium
+        expr: |
+          payment_rail:slo_api_errors:ratio_rate6h > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+          and
+          payment_rail:slo_api_errors:ratio_rate30m > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+        for: 15m
+        labels:
+          severity: critical
+          slo: api_availability
+          window: 6h
+        annotations:
+          summary: "API availability SLO: spending the 30-day error budget 6x too fast: 5% of it in the last 6 hours"
+          description: "The share of API requests answered with a 5xx is above 6x the error budget over 6h and 30m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailApiAvailabilityBudgetBurnSlow
+        expr: |
+          payment_rail:slo_api_errors:ratio_rate3d > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+          and
+          payment_rail:slo_api_errors:ratio_rate6h > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="api_availability"}))
+        for: 1h
+        labels:
+          severity: warning
+          slo: api_availability
+          window: 3d
+        annotations:
+          summary: "API availability SLO: spending the 30-day error budget faster than it accrues over the last 3 days"
+          description: "The share of API requests answered with a 5xx is above 1x the error budget over 3d and 6h."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementLatencyBudgetBurnFast
+        expr: |
+          payment_rail:slo_settlement_slow:ratio_rate1h > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+          and
+          payment_rail:slo_settlement_slow:ratio_rate5m > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+        for: 2m
+        labels:
+          severity: critical
+          slo: settlement_latency
+          window: 1h
+        annotations:
+          summary: "Settlement latency SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+          description: "The share of settlements confirmed later than the latency threshold is above 14.4x the error budget over 1h and 5m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementLatencyBudgetBurnMedium
+        expr: |
+          payment_rail:slo_settlement_slow:ratio_rate6h > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+          and
+          payment_rail:slo_settlement_slow:ratio_rate30m > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+        for: 15m
+        labels:
+          severity: critical
+          slo: settlement_latency
+          window: 6h
+        annotations:
+          summary: "Settlement latency SLO: spending the 30-day error budget 6x too fast: 5% of it in the last 6 hours"
+          description: "The share of settlements confirmed later than the latency threshold is above 6x the error budget over 6h and 30m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementLatencyBudgetBurnSlow
+        expr: |
+          payment_rail:slo_settlement_slow:ratio_rate3d > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+          and
+          payment_rail:slo_settlement_slow:ratio_rate6h > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_latency"}))
+        for: 1h
+        labels:
+          severity: warning
+          slo: settlement_latency
+          window: 3d
+        annotations:
+          summary: "Settlement latency SLO: spending the 30-day error budget faster than it accrues over the last 3 days"
+          description: "The share of settlements confirmed later than the latency threshold is above 1x the error budget over 3d and 6h."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementSuccessBudgetBurnFast
+        expr: |
+          payment_rail:slo_settlement_failures:ratio_rate1h > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+          and
+          payment_rail:slo_settlement_failures:ratio_rate5m > (14.4 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+        for: 2m
+        labels:
+          severity: critical
+          slo: settlement_success
+          window: 1h
+        annotations:
+          summary: "Settlement success SLO: spending the 30-day error budget 14.4x too fast: 2% of it in the last hour"
+          description: "The share of settlements that ended rejected or dead-lettered is above 14.4x the error budget over 1h and 5m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementSuccessBudgetBurnMedium
+        expr: |
+          payment_rail:slo_settlement_failures:ratio_rate6h > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+          and
+          payment_rail:slo_settlement_failures:ratio_rate30m > (6 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+        for: 15m
+        labels:
+          severity: critical
+          slo: settlement_success
+          window: 6h
+        annotations:
+          summary: "Settlement success SLO: spending the 30-day error budget 6x too fast: 5% of it in the last 6 hours"
+          description: "The share of settlements that ended rejected or dead-lettered is above 6x the error budget over 6h and 30m."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
+      - alert: PaymentRailSettlementSuccessBudgetBurnSlow
+        expr: |
+          payment_rail:slo_settlement_failures:ratio_rate3d > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+          and
+          payment_rail:slo_settlement_failures:ratio_rate6h > (1 * scalar(payment_rail:slo_error_budget:ratio{slo="settlement_success"}))
+        for: 1h
+        labels:
+          severity: warning
+          slo: settlement_success
+          window: 3d
+        annotations:
+          summary: "Settlement success SLO: spending the 30-day error budget faster than it accrues over the last 3 days"
+          description: "The share of settlements that ended rejected or dead-lettered is above 1x the error budget over 3d and 6h."
+          runbook: docs/OBSERVABILITY.md#slo-burn-rate-alerts
