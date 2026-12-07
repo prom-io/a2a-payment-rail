@@ -1,0 +1,61 @@
+# Mainnet. Startup validation refuses unsafe settings (see docs/SECURITY.md),
+# so a missing secret or a local RPC URL keeps the pods from starting rather
+# than letting them move funds.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: payment-rail
+
+resources:
+  - ../../base
+
+labels:
+  - pairs:
+      app.kubernetes.io/instance: payment-rail-mainnet
+    includeSelectors: false
+
+images:
+  - name: payment-rail
+    newName: ghcr.io/prom-network/a2a-payment-rail
+    # Always an immutable sha tag on mainnet, never latest.
+    newTag: sha-0000000
+
+configMapGenerator:
+  - name: payment-rail-config
+    behavior: merge
+    literals:
+      - NETWORK_PROFILE=mainnet
+      - CHAIN_ID=<mainnet chain id>
+      - DATABASE_HOST=<managed postgres host>
+      - CORS_ORIGINS=https://<console origin>
+      - FEE_DEFAULT_BPS=50
+      - SPENDING_LIMIT_DAILY_DEFAULT=<per-payer daily cap>
+      - READINESS_MIN_SIGNER_BALANCE=0.5
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.monitoring.svc:4318
+
+patches:
+  # Three API replicas at all times on mainnet, one per zone.
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: payment-rail-api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 3
+      - op: replace
+        path: /spec/maxReplicas
+        value: 9
+  - target:
+      kind: Deployment
+      name: payment-rail-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 3
+  - target:
+      kind: PodDisruptionBudget
+      name: payment-rail-api
+    patch: |-
+      - op: replace
+        path: /spec/minAvailable
+        value: 2

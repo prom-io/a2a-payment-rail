@@ -1,0 +1,64 @@
+# Applies pending schema migrations before a rollout. Run it with the image
+# that is about to be deployed and wait for it; only then roll the
+# Deployments, whose readiness probe stays red while migrations are pending.
+#
+#   kubectl -n payment-rail create -f deploy/k8s/jobs/migrate.yaml
+#   kubectl -n payment-rail wait --for=condition=complete job -l app.kubernetes.io/component=migrate --timeout=10m
+#
+# (set the image tag first: kubectl create does not run kustomize).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: payment-rail-migrate-
+  labels:
+    app.kubernetes.io/name: payment-rail
+    app.kubernetes.io/component: migrate
+spec:
+  # A failed migration is rolled back by its transaction; retrying the same
+  # SQL will not help, a person has to look.
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payment-rail
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      serviceAccountName: payment-rail
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: ghcr.io/prom-network/a2a-payment-rail:latest
+          # The runtime image has no npm; call the TypeORM CLI directly.
+          command:
+            - node
+            - node_modules/typeorm/cli.js
+            - -d
+            - dist/common/database/data-source.js
+            - migration:run
+            - --transaction
+            - each
+          envFrom:
+            - configMapRef:
+                name: payment-rail-config
+            - secretRef:
+                name: payment-rail-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

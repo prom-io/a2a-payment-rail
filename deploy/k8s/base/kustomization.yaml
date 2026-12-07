@@ -1,0 +1,44 @@
+# Base manifests of a2a-payment-rail. Not applied directly: an overlay
+# (overlays/testnet, overlays/mainnet) sets the namespace, the image tag and
+# the network profile.
+#
+#   kubectl kustomize deploy/k8s/overlays/testnet | kubectl apply -f -
+#
+# Two workloads from one image:
+#   payment-rail-api     HTTP API, scaled by the HPA, every background job off
+#   payment-rail-worker  exactly one replica running the settlement batch
+#                        scheduler, the retry queues, the expiry sweep and the
+#                        reconciliation job
+# The jobs keep only in-process locks, so two replicas running them would
+# batch the same receipts twice. That is why they never scale.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/name: payment-rail
+      app.kubernetes.io/part-of: prom
+    includeSelectors: false
+
+resources:
+  - serviceaccount.yaml
+  - deployment-api.yaml
+  - deployment-worker.yaml
+  - service.yaml
+  - pdb.yaml
+  - hpa.yaml
+  - networkpolicy.yaml
+
+# Fixed name: the migration Job (deploy/k8s/jobs) is created outside kustomize
+# and refers to it as payment-rail-config. Restart the Deployments after a
+# config-only change (kubectl rollout restart).
+generatorOptions:
+  disableNameSuffixHash: true
+
+configMapGenerator:
+  - name: payment-rail-config
+    envs:
+      - config.env
+
+# The image is set by each overlay (images: name: payment-rail), so the tag
+# that runs is always chosen there.

@@ -213,6 +213,26 @@ jobs:
             -v "$PWD/docs/observability:/rules" -w /rules prom/prometheus:v2.53.0 \
             test rules prometheus-slo-rules.test.yml
 
+  # Both overlays must render, and every manifest (the migration Job included)
+  # must match the Kubernetes API schema the clusters run.
+  kubernetes:
+    name: kubernetes manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render and validate
+        run: |
+          set -euo pipefail
+          for overlay in testnet mainnet; do
+            docker run --rm -v "$PWD/deploy/k8s:/k" -w /k registry.k8s.io/kustomize/kustomize:v5.4.3 \
+              build "overlays/$overlay" > "/tmp/$overlay.yaml"
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+              -strict -summary -kubernetes-version 1.29.0 - < "/tmp/$overlay.yaml"
+          done
+          docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 \
+            -strict -summary -kubernetes-version 1.29.0 - < deploy/k8s/jobs/migrate.yaml
+
   contracts:
     name: contract tests
     runs-on: ubuntu-latest

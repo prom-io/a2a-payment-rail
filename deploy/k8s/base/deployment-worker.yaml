@@ -1,0 +1,105 @@
+# The background jobs. Exactly one replica, replaced with Recreate: the old
+# pod drains (finishes its settlement in flight) and exits before the new one
+# starts, so two schedulers never overlap. Not covered by the HPA or a PDB: a
+# PDB with one replica would block node drains, and a short gap in batching
+# only delays payouts, the receipts wait in the table.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payment-rail-worker
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment-rail
+      app.kubernetes.io/component: worker
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: payment-rail
+        app.kubernetes.io/component: worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3003"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: payment-rail
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: payment-rail
+          image: payment-rail
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3003
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: payment-rail-config
+            - secretRef:
+                name: payment-rail-secrets
+          env:
+            - name: SETTLEMENT_BATCH_ENABLED
+              value: "true"
+            - name: SETTLEMENT_RETRY_ENABLED
+              value: "true"
+            - name: WEBHOOK_RETRY_ENABLED
+              value: "true"
+            - name: ESCROW_EXPIRY_SWEEP_ENABLED
+              value: "true"
+            - name: RECONCILIATION_INTERVAL_MS
+              value: "900000"
+            # The worker takes no API traffic; no shared Service routes to it.
+            - name: SHUTDOWN_READINESS_DELAY_MS
+              value: "0"
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          # Not ready keeps the worker out of nothing, but shows in kubectl and
+          # in payment_rail_ready why payouts stopped.
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

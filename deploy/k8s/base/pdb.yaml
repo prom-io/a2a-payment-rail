@@ -1,0 +1,15 @@
+# Voluntary disruptions (node drains, cluster upgrades) take API pods down one
+# at a time; with the HPA minimum of 2 at least one always serves.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: payment-rail-api
+spec:
+  minAvailable: 1
+  # A pod that never became ready may be evicted anyway, so a broken rollout
+  # cannot block a node drain.
+  unhealthyPodEvictionPolicy: AlwaysAllow
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: payment-rail
+      app.kubernetes.io/component: api

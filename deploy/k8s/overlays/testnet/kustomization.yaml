@@ -1,0 +1,28 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: payment-rail-testnet
+
+resources:
+  - ../../base
+
+labels:
+  - pairs:
+      app.kubernetes.io/instance: payment-rail-testnet
+    includeSelectors: false
+
+images:
+  - name: payment-rail
+    newName: ghcr.io/prom-network/a2a-payment-rail
+    # Set by the deploy job: kustomize edit set image payment-rail=...:sha-<commit>
+    newTag: latest
+
+configMapGenerator:
+  - name: payment-rail-config
+    behavior: merge
+    literals:
+      - NETWORK_PROFILE=testnet
+      - CHAIN_ID=71234
+      - DATABASE_HOST=postgres.payment-rail-testnet.svc
+      - CORS_ORIGINS=https://console.testnet.prom.example
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector.monitoring.svc:4318
