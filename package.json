@@ -19,7 +19,8 @@
     "migration:revert": "typeorm -d dist/common/database/data-source.js migration:revert",
     "migration:show": "typeorm -d dist/common/database/data-source.js migration:show",
     "migration:check": "typeorm -d dist/common/database/data-source.js migration:generate src/migrations/Drift --check",
-    "migration:verify": "bash scripts/check-migrations.sh"
+    "migration:verify": "bash scripts/check-migrations.sh",
+    "db:backup-drill": "bash scripts/db/backup-drill.sh"
   },
   "dependencies": {
     "@nestjs/common": "^10.0.0",

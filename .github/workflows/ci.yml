@@ -196,6 +196,28 @@ jobs:
       - name: Check migrations against the entities
         run: npm run migration:verify
 
+  # Base backup + WAL archive + restore into a fresh server, with the real
+  # schema: a row written after the backup must come back from the WAL.
+  backup-drill:
+    name: backup restore drill
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - name: Backup, archive and restore
+        run: npm run db:backup-drill
+
   # Recording and burn-rate rules for the SLOs: syntax, and the promtool unit
   # tests that pin which traffic pages and which does not.
   prometheus-rules:

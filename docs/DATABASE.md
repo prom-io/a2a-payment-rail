@@ -68,6 +68,34 @@ into a migration of their own.
 
 A new, empty database simply runs `migration:run`.
 
+## Backups
+
+For a self-hosted Postgres (staging, or mainnet outside a managed service)
+`scripts/db` holds the backup tooling; a managed database uses the provider's
+point-in-time recovery instead, with the same restore check.
+
+| script              | runs                         | does |
+|---------------------|------------------------------|------|
+| `archive-wal.sh`    | as `archive_command`         | gzips each WAL segment into the archive, atomically; refuses to overwrite a different file under the same name |
+| `backup.sh`         | daily (cron, CronJob)        | `pg_basebackup` with a SHA-256 manifest, `pg_verifybackup`, tar+gzip, checksum; drops base backups past `RETENTION_DAYS` (keeping `MIN_BACKUPS`) and WAL older than the oldest kept backup |
+| `restore-check.sh`  | weekly, and before relying on a backup | restores the newest backup into a throwaway server, replays the whole WAL archive, promotes, checks `schema_migrations` and an optional `EXPECT_SQL`, prints row counts |
+| `backup-drill.sh`   | CI, locally with docker      | all three end to end, with a row written after the backup that must come back from the WAL |
+
+Server settings for archiving:
+
+```
+wal_level = replica
+archive_mode = on
+archive_command = '/scripts/db/archive-wal.sh %p %f /wal-archive'
+archive_timeout = 60
+```
+
+`archive_timeout` bounds how much a quiet database can lose (RPO). The backup
+role needs `REPLICATION` and a `pg_hba.conf` line of type `replication`. Keep
+the backup and WAL directories on storage that does not share a failure with
+the database volume, and watch `pg_stat_archiver.failed_count`: a failing
+`archive_command` makes Postgres keep every WAL segment until the disk fills.
+
 ## TLS
 
 `DATABASE_SSL=true` enables TLS with certificate checks; `DATABASE_SSL_CA`
