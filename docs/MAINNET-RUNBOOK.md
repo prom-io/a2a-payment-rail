@@ -221,6 +221,10 @@ The job never corrects anything by itself.
    the old key opened: plan the hub redeployment and the migration of open
    sessions before resuming.
 
+Losing the database, the region or a key is covered by
+[DISASTER-RECOVERY.md](DISASTER-RECOVERY.md); start there with the payout
+pause of its section 3.
+
 ## 6. Rollback
 
 ### 6.1 Application

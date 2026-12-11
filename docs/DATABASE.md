@@ -96,6 +96,9 @@ the backup and WAL directories on storage that does not share a failure with
 the database volume, and watch `pg_stat_archiver.failed_count`: a failing
 `archive_command` makes Postgres keep every WAL segment until the disk fills.
 
+Restore procedures, RPO/RTO targets and the drill schedule are in
+[DISASTER-RECOVERY.md](DISASTER-RECOVERY.md).
+
 ## TLS
 
 `DATABASE_SSL=true` enables TLS with certificate checks; `DATABASE_SSL_CA`

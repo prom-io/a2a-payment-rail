@@ -83,6 +83,7 @@ forge script script/Deploy.s.sol --rpc-url http://localhost:8545 --broadcast
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model and controls |
 | [docs/CI-CD.md](docs/CI-CD.md) | Pipelines, secrets, rollback |
 | [docs/MAINNET-RUNBOOK.md](docs/MAINNET-RUNBOOK.md) | Mainnet launch checklist, operations, incidents, rollback |
+| [docs/DISASTER-RECOVERY.md](docs/DISASTER-RECOVERY.md) | RTO/RPO per scenario, database restore, reconciling with the chain, restore drill |
 
 ## Docker
 
