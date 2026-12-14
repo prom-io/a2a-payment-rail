@@ -1,5 +1,6 @@
 import { MigrationInterface } from 'typeorm';
 import { Baseline1794931500000 } from './1794931500000-Baseline';
+import { AddAdminAuditEvents1797248280000 } from './1797248280000-AddAdminAuditEvents';
 
 /**
  * Schema migrations, oldest first.
@@ -11,4 +12,7 @@ import { Baseline1794931500000 } from './1794931500000-Baseline';
  * files, a migration deleted from git but left in dist/). `registry.spec.ts`
  * fails when a file in this directory is not listed, or listed out of order.
  */
-export const MIGRATIONS: Array<new () => MigrationInterface> = [Baseline1794931500000];
+export const MIGRATIONS: Array<new () => MigrationInterface> = [
+  Baseline1794931500000,
+  AddAdminAuditEvents1797248280000,
+];

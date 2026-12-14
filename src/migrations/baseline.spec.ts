@@ -1,6 +1,7 @@
 import { getMetadataArgsStorage, QueryRunner } from 'typeorm';
 import { ENTITIES } from '../common/database/entities';
 import { Baseline1794931500000 } from './1794931500000-Baseline';
+import { MIGRATIONS } from './index';
 
 /**
  * Without a database: records the SQL the baseline would send and checks it
@@ -34,9 +35,14 @@ describe('Baseline1794931500000', () => {
     expect(firstUuid).toBeGreaterThan(extension);
   });
 
-  it('creates a table for every entity', async () => {
+  /** up() of every migration in order: what a fresh database gets. */
+  async function upAll(runner: QueryRunner) {
+    for (const Migration of MIGRATIONS) await new Migration().up(runner);
+  }
+
+  it('creates a table for every entity, together with the later migrations', async () => {
     const { queries, runner } = recorder();
-    await new Baseline1794931500000().up(runner);
+    await upAll(runner);
 
     for (const table of tableNames()) {
       expect(queries.some((sql) => sql.startsWith(`CREATE TABLE "${table}"`))).toBe(true);
@@ -45,7 +51,7 @@ describe('Baseline1794931500000', () => {
 
   it('creates every named index, the partial ones with their condition', async () => {
     const { queries, runner } = recorder();
-    await new Baseline1794931500000().up(runner);
+    await upAll(runner);
 
     for (const name of indexNames()) {
       expect(queries.some((sql) => sql.includes(`INDEX "${name}"`))).toBe(true);

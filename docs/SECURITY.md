@@ -225,6 +225,39 @@ CORS is pinned to the list in `CORS_ORIGINS`.
 audit method=POST path=/escrow user=<sub> ip=<ip> ua="..." status=201 durationMs=42
 ```
 
+### Admin audit log
+
+Administrative actions (every route that requires the `admin` role and
+changes something: pause and resume, settlement replay, fee withdrawal,
+spending limits, reconciliation runs; plus every export of this log) are
+also stored in `admin_audit_events`, by `AdminAuditInterceptor`, before the
+response leaves:
+
+- who (JWT subject), what (`Controller.handler`, method, path), the outcome
+  and status code, the client IP, and the request's params, query and body
+  with secret-looking fields (`*key*`, `*secret*`, `*token*`, `*signature*`,
+  `*password*` ...) replaced by `[redacted]`;
+- failures are recorded too (`outcome: failure` with the status), so a run of
+  refused attempts is visible. Requests stopped by the guards (no token,
+  wrong role) are not admin actions and stay in the request log;
+- the table is append-only and **hash-chained**: each event stores
+  `prevHash` and `hash = sha256(canonical JSON of prevHash and the event)`.
+  Appends take a Postgres advisory lock, so instances cannot fork the chain.
+  Editing or deleting a row breaks every later hash.
+
+For an external review:
+
+- `GET /admin/audit/export?format=ndjson|csv&from=&to=&actor=&limit=` (admin)
+  pages through the log in chain order (`X-Next-Cursor`). Each page carries
+  `X-Audit-Attestation`: base64 JSON of a statement signed with the rail's
+  current key over the page's first and last `seq`, the last `hash` and the
+  count. The reviewer recomputes every hash from the export alone
+  (`src/modules/audit/audit-chain.ts` documents the canonical form) and checks
+  the signature against the address of `GET /admin/signer`.
+- `GET /admin/audit/verify` recomputes the whole chain server-side and names
+  the first broken event.
+- Exporting is itself an audited action.
+
 ## Environment variables
 
 See `.env.example` for `JWT_*`, `THROTTLE_*`, `CSRF_SECRET`, `CORS_ORIGINS`.

@@ -64,7 +64,7 @@ async function bootstrap() {
     .addTag('refunds', 'Refunds of expired and cancelled escrow sessions')
     .addTag('webhooks', 'Webhook subscriptions for escrow and settlement events')
     .addTag('health', 'Service health checks')
-    .addTag('admin', 'Operator switches: emergency pause')
+    .addTag('admin', 'Operator switches, hub status, signer, admin audit export')
     .build();
 
   const document = SwaggerModule.createDocument(app, config);

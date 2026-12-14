@@ -1,4 +1,5 @@
 import { IdempotencyRecord } from '../idempotency/entities/idempotency-record.entity';
+import { AdminAuditEvent } from '../../modules/audit/entities/admin-audit-event.entity';
 import { EscrowRelease } from '../../modules/escrow/entities/escrow-release.entity';
 import { EscrowSession } from '../../modules/escrow/entities/escrow-session.entity';
 import { SpendingLimit } from '../../modules/escrow/entities/spending-limit.entity';
@@ -36,4 +37,5 @@ export const ENTITIES = [
   WebhookDelivery,
   IdempotencyRecord,
   SystemFlag,
+  AdminAuditEvent,
 ];
