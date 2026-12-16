@@ -75,6 +75,7 @@ forge script script/Deploy.s.sol --rpc-url http://localhost:8545 --broadcast
 | Document | Covers |
 |---|---|
 | [ONBOARDING.md](ONBOARDING.md) | Layout, conventions, local development |
+| [docs/API-REFERENCE.md](docs/API-REFERENCE.md) | For integrators: endpoints, auth, idempotency, error codes, examples |
 | [docs/SETTLEMENT-PROTOCOL.md](docs/SETTLEMENT-PROTOCOL.md) | Receipt formats, batching, retries, fees, refunds, export |
 | [docs/ADVANCED.md](docs/ADVANCED.md) | Multi-chain, streaming v2 and batching: design and current limits |
 | [docs/WEBHOOKS.md](docs/WEBHOOKS.md) | Events, signatures, redelivery |
