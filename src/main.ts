@@ -12,6 +12,7 @@ import { MetricsService } from './modules/metrics/metrics.service';
 import { AllExceptionsFilter } from './common/filters/http-exception.filter';
 import { SanitizePipe } from './common/pipes/sanitize.pipe';
 import { startTracing, stopTracing } from './observability/tracing';
+import { APP_VERSION } from './version';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -51,7 +52,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle('A2A Payment Rail')
     .setDescription('PROM Micropayment & Settlement Rail API')
-    .setVersion('0.1.0')
+    .setVersion(APP_VERSION)
     .addBearerAuth()
     .addTag('escrow', 'Escrow session management')
     .addTag('receipts', 'Payment receipt operations')

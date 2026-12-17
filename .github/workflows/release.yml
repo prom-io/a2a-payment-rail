@@ -10,6 +10,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      # A tag that does not match package.json (and src/version.ts, pinned to it
+      # by a unit test) would publish a release whose /health reports another version.
+      - name: Check the tag against package.json
+        run: |
+          expected="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$expected" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json ($expected)"
+            exit 1
+          fi
+          grep -q "^## \[${expected#v}\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no entry for ${expected#v}"; exit 1; }
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:

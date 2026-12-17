@@ -71,6 +71,11 @@ software.
 
 ### 3.1 Before the day
 
+The release-level gates (audit, backups, DR exercise, alerting, sign-off)
+are in [MAINNET-READINESS.md](MAINNET-READINESS.md); this list is the
+operator's part of them.
+
+
 - [ ] `EscrowHub` deployed on mainnet from the settlement signer address;
       address recorded; `feePercent` read from the contract.
 - [ ] Signer wallet funded: the deposits of the escrows it will open (limit 1)

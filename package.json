@@ -1,6 +1,6 @@
 {
   "name": "a2a-payment-rail",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "PROM Micropayment & Settlement Rail for A2A protocol",
   "private": true,
   "license": "MIT",

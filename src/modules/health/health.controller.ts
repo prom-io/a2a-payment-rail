@@ -1,15 +1,18 @@
-import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
+import { Controller, Get, HttpStatus, Res, VERSION_NEUTRAL } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { Response } from 'express';
 import { SkipAllThrottles } from '../../common/decorators/skip-throttle.decorator';
 import { Public } from '../../common/decorators/public.decorator';
 import { PauseScope, PauseService } from '../ops/pause.service';
 import { ReadinessService } from './readiness.service';
+import { APP_VERSION } from '../../version';
 
 @ApiTags('health')
 @SkipAllThrottles()
 @Public()
-@Controller('health')
+// Probes are not part of the versioned API: /health, never /v1/health. The
+// Docker HEALTHCHECK, the Kubernetes probes and load balancers call these paths.
+@Controller({ path: 'health', version: VERSION_NEUTRAL })
 export class HealthController {
   constructor(
     private readonly pauseService: PauseService,
@@ -23,7 +26,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'a2a-payment-rail',
-      version: process.env.npm_package_version ?? '0.1.0',
+      version: APP_VERSION,
       timestamp: new Date().toISOString(),
       // A paused rail is healthy on purpose: restarting it would not help.
       paused: {
